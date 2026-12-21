@@ -6,6 +6,7 @@ import (
 	"net"
 	"strings"
 
+	log "github.com/sirupsen/logrus"
 	panel "github.com/wyx2685/v2node/api/v2board"
 	"github.com/wyx2685/v2node/common/audit"
 	"github.com/xtls/xray-core/app/dns"
@@ -198,6 +199,7 @@ func GetCustomConfig(infos []*panel.NodeInfo) (*dns.Config, []*core.OutboundHand
 				}
 				custom_outbound, err := outbound.Build()
 				if err != nil {
+					log.WithError(err).WithField("outbound", outbound.Tag).Error("Failed to build outbound")
 					continue
 				}
 				coreOutboundConfig = append(coreOutboundConfig, custom_outbound)
@@ -228,6 +230,7 @@ func GetCustomConfig(infos []*panel.NodeInfo) (*dns.Config, []*core.OutboundHand
 				}
 				custom_outbound, err := outbound.Build()
 				if err != nil {
+					log.WithError(err).WithField("outbound", outbound.Tag).Error("Failed to build outbound")
 					continue
 				}
 				coreOutboundConfig = append(coreOutboundConfig, custom_outbound)
@@ -258,6 +261,7 @@ func GetCustomConfig(infos []*panel.NodeInfo) (*dns.Config, []*core.OutboundHand
 				}
 				custom_outbound, err := outbound.Build()
 				if err != nil {
+					log.WithError(err).WithField("outbound", outbound.Tag).Error("Failed to build outbound")
 					continue
 				}
 				coreOutboundConfig = append(coreOutboundConfig, custom_outbound)
@@ -266,8 +270,15 @@ func GetCustomConfig(infos []*panel.NodeInfo) (*dns.Config, []*core.OutboundHand
 			}
 		}
 		if len(ips) > 0 {
-			settings := json.RawMessage(fmt.Sprintf(`{"domainStrategy":%q}`, queryStrategy))
-			outbound := &coreConf.OutboundDetourConfig{Tag: "Default", Protocol: "freedom", Settings: &settings}
+			outbound := &coreConf.OutboundDetourConfig{
+				Tag:      "Default",
+				Protocol: "freedom",
+				StreamSetting: &coreConf.StreamConfig{
+					SocketSettings: &coreConf.SocketConfig{
+						DomainStrategy: queryStrategy,
+					},
+				},
+			}
 			if err := guardDirectOutbound(outbound, info, ips); err != nil {
 				return nil, nil, nil, err
 			}

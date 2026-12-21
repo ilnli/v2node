@@ -97,7 +97,7 @@ func TestManagedShutdownPreservesFailedAndFinalTraffic(t *testing.T) {
 		t.Fatal(err)
 	}
 	info := &panel.NodeInfo{Id: 7, Type: "vless", Tag: "traffic-shutdown", PullInterval: time.Hour, PushInterval: time.Hour, Common: &panel.CommonNode{Protocol: "vless", ListenIP: "127.0.0.1", ServerPort: port, Network: "tcp", NetworkSettings: json.RawMessage(`{}`)}}
-	testOutbound := `{"tag":"test-loopback","protocol":"freedom","settings":{"finalRules":[{"action":"allow","ip":["127.0.0.1/32"]}]}}`
+	testOutbound := `{"tag":"test-loopback","protocol":"freedom","settings":{"firewall":[{"action":"allow","ip":["127.0.0.1/32"]}]}}`
 	info.Common.Routes = []panel.Route{{Action: "default_out", ActionValue: &testOutbound}}
 	limiter.Init()
 	coreConfig := conf.New()

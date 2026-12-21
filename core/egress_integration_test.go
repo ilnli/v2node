@@ -26,7 +26,7 @@ import (
 // 127.0.0.2 stands in for a blocked country; synthetic geodata is covered by
 // TestCNBlockUsesDestinationAndPrecedesForwarding.
 func TestDestinationBlockAndActualEgressAudit(t *testing.T) {
-	direct := `{"protocol":"direct","tag":"Default","settings":{"domainStrategy":"UseIPv4","finalRules":[{"action":"allow","ip":["127.0.0.0/8"]}]}}`
+	direct := `{"protocol":"direct","tag":"Default","settings":{"firewall":[{"action":"allow","ip":["127.0.0.0/8"]}]},"streamSettings":{"sockopt":{"domainStrategy":"UseIPv4"}}}`
 	info := &panel.NodeInfo{Tag: "audit-egress", Common: &panel.CommonNode{Routes: []panel.Route{
 		{Action: "default_out", ActionValue: &direct}, {Action: "block_ip", Match: []string{"127.0.0.2/32"}},
 	}}}

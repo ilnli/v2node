@@ -1,5 +1,12 @@
 # Mihomo → proxynode VLESS 互通门槛
 
+## 2026-12-22 升级门槛更新（待 PR CI 验收）
+
+分支 `feat/sync-upstream-2026-12` 将内核固定更新至 `df747ca48787aedb2a07f48f2c7423b10f187ce5`，客户端门槛同步更新至最新正式版 [Mihomo v1.19.35](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.35)（2026-12-12 发布）。Linux amd64 压缩包 SHA256：`1230ba33f77f9da3a79583a4ebaacf12c4fb61884a4e9f178e96ced3f685f72a`。
+
+- 测试夹具中的 Freedom `finalRules` 已迁移至 `firewall`；`mldsa65-verify` 中的 Xray VLESS 出站夹具已按上游 `#7505` / `#7599` 要求从嵌套 `vnext` 迁移为扁平字段（`address`/`port`/`id`/`encryption`）。
+- 本机为 macOS arm64，无法执行 Linux amd64 互通脚本；本轮 39 项 Mihomo `v1.19.35` 与 4 组 OpenClash 矩阵须以分支 PR 的 GitHub Actions CI 实际结果为准，通过前不宣称已验证、不合并 `main`。
+
 ## 2026-11-14 安全升级验证
 
 本分支更新到 Xray v26.11.9 fork，客户端固定最新正式版 Mihomo v1.19.34（2026-11-11 发布）。Linux amd64 压缩包 SHA256：`223fab877e5795ce780ba39902e5f0b1113c1256ae244a7160f1165e017e9ccc`。来源：[Mihomo Release](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.34)。

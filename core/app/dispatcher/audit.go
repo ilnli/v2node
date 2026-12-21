@@ -104,8 +104,7 @@ func auditOutbound(ctx context.Context, handler outbound.Handler, destination ne
 	if settings == nil {
 		return ctx
 	}
-	switch settings.Type {
-	case "xray.proxy.blackhole.Config":
+	if settings.Type == "xray.proxy.blackhole.Config" || (settings.Type == "xray.proxy.freedom.Config" && handler.Tag() == "block") {
 		reason := audit.BlockReasonFromRuleTag(ruleTag)
 		if reason == "" {
 			reason = "黑洞出口拦截（未提供路由规则）"
@@ -114,8 +113,13 @@ func auditOutbound(ctx context.Context, handler outbound.Handler, destination ne
 		state.blockReason = reason
 		state.Unlock()
 		// A domain denied before dialing has no actual connection IP. Do not
-		// misrepresent one of its DNS candidates as an established connection.
+		// misrepresent one of its DNS candidates as an established connection,
+		// and detach the egress observer so Freedom's unconditional firewall
+		// block does not emit a duplicate event.
 		session.ReportEgress(ctx, session.EgressEvent{Destination: destination, Requested: destination, Outcome: "blocked"})
+		return session.ContextWithEgressObserver(ctx, nil)
+	}
+	switch settings.Type {
 	case "xray.proxy.freedom.Config":
 		// Direct egress reports from the actual dial / packet write boundary.
 		// The current core observer does not expose which final rule matched.

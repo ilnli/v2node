@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	panel "github.com/wyx2685/v2node/api/v2board"
+	"github.com/xtls/xray-core/app/proxyman"
 	"github.com/xtls/xray-core/app/router"
 	"github.com/xtls/xray-core/common/geodata"
 	xnet "github.com/xtls/xray-core/common/net"
@@ -36,12 +37,13 @@ func TestDefaultFreedomMatchesDNSAddressFamily(t *testing.T) {
 		if outbound.Tag != "Default" && outbound.Tag != "deny-ip-default/guarded" {
 			continue
 		}
-		settings, err := outbound.ProxySettings.GetInstance()
+		sender, err := outbound.SenderSettings.GetInstance()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if settings.(*freedom.Config).DomainStrategy != want {
-			t.Errorf("outbound %s: strategy %v, DNS requires %v", outbound.Tag, settings.(*freedom.Config).DomainStrategy, want)
+		strategy := sender.(*proxyman.SenderConfig).StreamSettings.SocketSettings.DomainStrategy
+		if strategy != want {
+			t.Errorf("outbound %s: strategy %v, DNS requires %v", outbound.Tag, strategy, want)
 		}
 		checked++
 	}
@@ -131,7 +133,7 @@ func TestCNBlockUsesDestinationAndPrecedesForwarding(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					if len(settings.(*freedom.Config).FinalRules) == 0 {
+					if len(settings.(*freedom.Config).Firewall) == 0 {
 						t.Fatal("direct outbound lacks final destination protection")
 					}
 				}
@@ -172,7 +174,7 @@ func TestCNBlockDefaultEgressIsScopedToNode(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		guarded := len(settings.(*freedom.Config).FinalRules) > 0
+		guarded := len(settings.(*freedom.Config).Firewall) > 0
 		if guarded != (outbound.Tag != "Default") {
 			t.Fatalf("outbound %s guarded=%v", outbound.Tag, guarded)
 		}

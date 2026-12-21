@@ -30,7 +30,12 @@ func guardDirectOutbound(outbound *coreConf.OutboundDetourConfig, info *panel.No
 			return fmt.Errorf("node %s direct outbound: %w", info.Tag, err)
 		}
 	}
-	settings.FinalRules = append([]*coreConf.FreedomFinalRuleConfig{{Action: "block", IP: &ips}}, settings.FinalRules...)
+	existing := settings.Firewall
+	if existing == nil && len(settings.FinalRules) > 0 {
+		existing = settings.FinalRules
+	}
+	settings.FinalRules = nil
+	settings.Firewall = append([]*coreConf.FreedomFirewallConfig{{Action: "block", IP: &ips}}, existing...)
 	data, err := json.Marshal(settings)
 	if err != nil {
 		return err

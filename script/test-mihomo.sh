@@ -2,8 +2,8 @@
 set -euo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-version=v1.19.34
-sha256=223fab877e5795ce780ba39902e5f0b1113c1256ae244a7160f1165e017e9ccc
+version=v1.19.35
+sha256=1230ba33f77f9da3a79583a4ebaacf12c4fb61884a4e9f178e96ced3f685f72a
 source=${MIHOMO_SOURCE:-official}
 openclash_ref=5810424b40be9324db7595514882f324c2258798
 case "$source" in

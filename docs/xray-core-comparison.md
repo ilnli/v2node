@@ -1,5 +1,23 @@
 # Xray-core 修改版对比与 Mihomo 升级约束
 
+## 2026-12-22 选择性同步（分支 `feat/sync-upstream-2026-12`，待 PR CI 验收）
+
+本分支选择性合并 `wyx2685/Xray-core` `8b958a12d3`（基于 `XTLS/Xray-core` `61fc41d27e`，位于 2026-12-11/16 未发布破坏性重构 `#7612` 与 `#7582` 之前），并额外挑选 3 项独立的 12 月修复补丁，fork 固定提交为 `df747ca48787aedb2a07f48f2c7423b10f187ce5`（`github.com/ilnli/xray-core v0.0.0-20261221164027-df747ca48787`）：
+
+- `#7600`（`900fb48963`）：Shadowsocks UDP 超大包 panic 修复
+- `#7609`（`6298aebdd3`）：HTTP sniffer 在 CRLF 头部结束行停止
+- `#7692`（`d19d06ffae`）：VLESS Encryption 0-RTT 票据过期改用 wall clock 校验
+
+节点层选择性同步 `wyx2685/v2node` `v0.4.8` 相关适配（`#53` SS2022 占位密钥长度、`#54` Freedom `sockopt.domainStrategy`、`98c86b21fe` 的 Freedom `firewall` / 合并 `blackhole` / TUIC+AnyTLS `LinkManager`），**刻意跳过 `#56`**（`node/cert.go`，保留自有原子替换与域名/有效期校验的 `EnsureCertificate`）。
+
+保留并适配以下自有能力：
+
+- 出站审计 hook 适配 Freedom `firewall` 与无条件阻断早返回路径；`auditOutbound` 将 `xray.proxy.freedom.Config` 且 tag 为 `"block"` 的出口视为路由级黑洞阻断并摘除后续 observer，避免重复审计或伪造 IP。
+- 保留无公网 IPv6 时与 DNS 一致的 `sockopt.domainStrategy`、`StopNodeTraffic`（`CloseTag`）与 `ManagedWriter.connection` 断连清理。
+- 互通客户端固定版本更新至最新正式版 [Mihomo v1.19.35](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.35)（2026-12-12 发布，`mihomo-linux-amd64-v1.19.35.gz` SHA256：`1230ba33f77f9da3a79583a4ebaacf12c4fb61884a4e9f178e96ced3f685f72a`）。OpenClash 快照保持原固定值以便对比。
+
+**验证状态**：本机（macOS arm64）已通过 Go 相关测试、`-race` 与 Linux `amd64`/`arm64` 静态交叉编译；完整 Linux `amd64` 门槛（含 `tests/deployment`、`managed.py`、Mihomo `v1.19.35` 与 4 组 OpenClash 39 项互通矩阵）**待 PR GitHub Actions CI 通过后再合并 `main`**。
+
 ## 2026-11-14 安全同步
 
 本分支合并官方 v26.11.9，fork 固定提交 `34846a645f348f69bea579ffc4daf47399c281e3`，保留 AnyTLS、TUIC、Go 1.27 Vision 兼容及 egress audit hook。上游 v26.10.31 对 MPTCP listener 显式默认关闭，随后 v26.11.9 更新 Chrome 指纹。它减少应用监听攻击面，不能替代 Linux 内核安全更新；本次未修改宿主机或部署。

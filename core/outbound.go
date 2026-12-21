@@ -1,8 +1,6 @@
 package core
 
 import (
-	"fmt"
-
 	"encoding/json"
 
 	"github.com/xtls/xray-core/core"
@@ -14,27 +12,18 @@ func buildDefaultOutbound(domainStrategy string) (*core.OutboundHandlerConfig, e
 	outboundDetourConfig := &conf.OutboundDetourConfig{}
 	outboundDetourConfig.Protocol = "freedom"
 	outboundDetourConfig.Tag = "Default"
-	//sendthrough := "origin"
-	//outboundDetourConfig.SendThrough = &sendthrough
-
-	proxySetting := &conf.FreedomConfig{
-		DomainStrategy: domainStrategy,
+	outboundDetourConfig.StreamSetting = &conf.StreamConfig{
+		SocketSettings: &conf.SocketConfig{
+			DomainStrategy: domainStrategy,
+		},
 	}
-	var setting json.RawMessage
-	setting, err := json.Marshal(proxySetting)
-	if err != nil {
-		return nil, fmt.Errorf("marshal proxy config error: %s", err)
-	}
-	outboundDetourConfig.Settings = &setting
 	return outboundDetourConfig.Build()
 }
 
 // build block outbund
 func buildBlockOutbound() (*core.OutboundHandlerConfig, error) {
-	outboundDetourConfig := &conf.OutboundDetourConfig{}
-	outboundDetourConfig.Protocol = "blackhole"
-	outboundDetourConfig.Tag = "block"
-	return outboundDetourConfig.Build()
+	settings := json.RawMessage(`{"firewall":[{"action":"block","delay":0,"logLevel":"none"}]}`)
+	return (&conf.OutboundDetourConfig{Tag: "block", Protocol: "freedom", Settings: &settings}).Build()
 }
 
 // build dns outbound

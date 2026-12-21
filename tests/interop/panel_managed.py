@@ -219,7 +219,7 @@ def run(args):
                     'domain': DOMAIN, 'certificate': cert.read_text(), 'private_key': key.read_text()})
                 panel.call('admin_server_route_save', {'remarks': 'Synthetic loopback targets only', 'action': 'default_out',
                     'match': [], 'action_value': json.dumps({'tag': 'interop-loopback', 'protocol': 'freedom',
-                        'settings': {'finalRules': [{'action': 'allow', 'ip': ['127.0.0.1/32']}]}})})
+                        'settings': {'firewall': [{'action': 'allow', 'ip': ['127.0.0.1/32']}]}})})
                 route = panel.call('admin_server_route_fetch', {})[0]
                 invitation = panel.call('admin_hosts_enrollment', {'id': host['id']})
                 probes.write_json(root / 'agent.json', {'Agent': {'ApiHost': address, 'HostID': host['id'],

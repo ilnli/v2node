@@ -116,6 +116,7 @@ func (r auditRouter) PickRoute(ctx routing.Context) (routing.Route, error) {
 
 type auditHandler struct {
 	outbound.Handler
+	tag    string
 	kind   string
 	events []session.EgressEvent
 }
@@ -123,7 +124,12 @@ type auditHandler struct {
 func (h auditHandler) ProxySettings() *serial.TypedMessage {
 	return &serial.TypedMessage{Type: h.kind}
 }
-func (auditHandler) Tag() string { return "test-outbound" }
+func (h auditHandler) Tag() string {
+	if h.tag != "" {
+		return h.tag
+	}
+	return "test-outbound"
+}
 func (h auditHandler) Dispatch(ctx context.Context, _ *transport.Link) {
 	for _, event := range h.events {
 		session.ReportEgress(ctx, event)
@@ -141,25 +147,31 @@ func TestAuditSelectedRouteAndFinalEgressReasons(t *testing.T) {
 	target := net.TCPDestination(net.ParseAddress("blocked.example"), 443)
 	ip := net.TCPDestination(net.ParseAddress("192.0.2.8"), 443)
 	for _, tc := range []struct {
-		name, tag, kind string
-		events          []session.EgressEvent
-		want            []string
+		name, outTag, tag, kind string
+		events                  []session.EgressEvent
+		want                    []string
 	}{
-		{"matched rule", "audit-block/bm9kZQ/0/IP 拦截规则 #1：geoip:cn", "xray.proxy.blackhole.Config", nil, []string{"IP 拦截规则 #1：geoip:cn"}},
-		{"untagged blackhole", "", "xray.proxy.blackhole.Config", nil, []string{"黑洞出口拦截（未提供路由规则）"}},
-		{"final egress", "forwarding-rule", "xray.proxy.freedom.Config", []session.EgressEvent{
+		{"matched rule", "", "audit-block/bm9kZQ/0/IP 拦截规则 #1：geoip:cn", "xray.proxy.blackhole.Config", nil, []string{"IP 拦截规则 #1：geoip:cn"}},
+		{"untagged blackhole", "", "", "xray.proxy.blackhole.Config", nil, []string{"黑洞出口拦截（未提供路由规则）"}},
+		{"matched freedom block", "block", "audit-block/bm9kZQ/0/IP 拦截规则 #1：geoip:cn", "xray.proxy.freedom.Config", []session.EgressEvent{
+			{Destination: target, Requested: target, Outcome: "blocked"},
+		}, []string{"IP 拦截规则 #1：geoip:cn"}},
+		{"untagged freedom block", "block", "", "xray.proxy.freedom.Config", []session.EgressEvent{
+			{Destination: target, Requested: target, Outcome: "blocked"},
+		}, []string{"黑洞出口拦截（未提供路由规则）"}},
+		{"final egress", "", "forwarding-rule", "xray.proxy.freedom.Config", []session.EgressEvent{
 			{Destination: ip, Requested: target, Outcome: "allowed"},
 			{Destination: ip, Requested: target, Outcome: "blocked"},
 			{Destination: ip, Requested: target, Outcome: "failed"},
 		}, []string{"", "最终出口 IP/端口安全检查拦截", ""}},
-		{"unobserved", "", "xray.proxy.freedom.Config", nil, []string{""}},
+		{"unobserved", "", "", "xray.proxy.freedom.Config", nil, []string{""}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var records []audit.Record
 			d := &DefaultDispatcher{
 				Audit:  func(_, _ string, r audit.Record) { records = append(records, r) },
 				router: auditRouter{tag: tc.tag},
-				ohm:    auditOutboundManager{handler: auditHandler{kind: tc.kind, events: tc.events}},
+				ohm:    auditOutboundManager{handler: auditHandler{tag: tc.outTag, kind: tc.kind, events: tc.events}},
 			}
 			ctx := session.ContextWithInbound(context.Background(), &session.Inbound{User: &protocol.MemoryUser{Email: "test-user"}})
 			ctx = session.ContextWithOutbounds(ctx, []*session.Outbound{{Target: target}})
@@ -173,7 +185,7 @@ func TestAuditSelectedRouteAndFinalEgressReasons(t *testing.T) {
 					t.Fatalf("audit %d reason=%q, want %q", i, records[i].BlockReason, reason)
 				}
 			}
-			if tc.kind == "xray.proxy.blackhole.Config" && records[0].DestinationIP != "" {
+			if (tc.kind == "xray.proxy.blackhole.Config" || tc.outTag == "block") && records[0].DestinationIP != "" {
 				t.Fatal("route reason must not invent an actual IP for an unresolved domain")
 			}
 		})

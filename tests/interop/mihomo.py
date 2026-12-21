@@ -21,7 +21,7 @@ import threading
 import time
 import urllib.parse
 
-VERSION = "v1.19.34"
+VERSION = "v1.19.35"
 UUID = "c7599b31-fc0b-4b36-9626-f7ce2adeb767"
 HOST = "127.0.0.1"
 TIMEOUT = 15
@@ -343,7 +343,7 @@ def configs(case, creds, reality_port, inbound_port, socks_port):
     # loopback echo fixtures via the real panel configuration route mechanism.
     node["routes"] = [{"id": 1, "action": "default_out", "match": [], "action_value": json.dumps({
         "tag": "interop-loopback", "protocol": "freedom", "settings": {
-            "finalRules": [{"action": "allow", "ip": ["127.0.0.1/32"]}]}})}]
+            "firewall": [{"action": "allow", "ip": ["127.0.0.1/32"]}]}})}]
     proxy = {"name": "tested-proxynode", "type": "vless", "server": HOST, "port": inbound_port,
              "uuid": UUID, "network": network, "udp": True, "packet-encoding": "xudp",
              "tls": security != "plain", "flow": case["flow"]}
@@ -387,7 +387,7 @@ def configs(case, creds, reality_port, inbound_port, socks_port):
         proxy["alpn"] = [alpn]
         node["tls_settings"]["alpn"] = [alpn]
     elif case["variant"] in ("min-version", "min-version-reject"):
-        # Mihomo v1.19.34 still identifies itself as 1.8.2 on the REALITY wire.
+        # Mihomo v1.19.35 is probed with the same version thresholds (verify in Linux CI).
         node["tls_settings"]["min_client_ver"] = "1.8.2" if case["variant"] == "min-version" else "26.3.27"
     elif case["variant"].startswith("mldsa65-"):
         node["tls_settings"]["mldsa65_seed"] = creds["mldsa_seed"]
@@ -416,8 +416,8 @@ def expect_rejected(socks_port, target_port):
 def xray_mldsa_checks(args, directory, creds, inbound_port, socks_port, plain_port, tls_port, udp_port):
     config = {"log": {"loglevel": "debug"},
               "inbounds": [{"listen": HOST, "port": socks_port, "protocol": "socks", "settings": {"udp": True}}],
-              "outbounds": [{"protocol": "vless", "settings": {"vnext": [{"address": HOST, "port": inbound_port,
-                  "users": [{"id": UUID, "encryption": "none"}]}]}, "streamSettings": {"network": "tcp",
+              "outbounds": [{"protocol": "vless", "settings": {"address": HOST, "port": inbound_port,
+                  "id": UUID, "encryption": "none"}, "streamSettings": {"network": "tcp",
                   "security": "reality", "realitySettings": {"serverName": "localhost", "fingerprint": "chrome",
                   "publicKey": creds["public"], "shortId": "0123456789abcdef", "mldsa65Verify": creds["mldsa_verify"]}}}]}
     write_json(directory / "xray-client.json", config)
@@ -451,7 +451,7 @@ def run_case(case, args, root, creds, plain_port, tls_port, udp_port):
             "streamSettings": {"network": "tcp", "security": "tls", "tlsSettings": {
                 "alpn": ["h2"], "certificates": [{"certificateFile": creds["cert"],
                                                    "keyFile": creds["key"]}]}}}],
-            "outbounds": [{"protocol": "freedom", "settings": {"finalRules": [
+            "outbounds": [{"protocol": "freedom", "settings": {"firewall": [
                 {"action": "allow", "ip": ["127.0.0.1/32"]}]},
                 "streamSettings": {"network": "tcp", "security": "reality", "realitySettings": {
                     "serverName": "localhost", "fingerprint": "chrome",
