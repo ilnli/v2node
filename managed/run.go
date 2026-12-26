@@ -34,6 +34,21 @@ func saveJSON(path string, value any) error {
 	return writePrivate(path, data)
 }
 
+var nowFunc = time.Now
+
+func retryBackoff(attempts int) time.Duration {
+	switch {
+	case attempts <= 1:
+		return 30 * time.Second
+	case attempts == 2:
+		return 60 * time.Second
+	case attempts == 3:
+		return 120 * time.Second
+	default:
+		return 300 * time.Second
+	}
+}
+
 type runtimeState struct {
 	directory            string
 	binary               string
@@ -42,6 +57,10 @@ type runtimeState struct {
 	applied              *Manifest
 	prepared             *Prepared
 	nextCertificateCheck time.Time
+	failedRevision       string
+	failedError          string
+	failedAttempts       int
+	nextRetryAt          time.Time
 }
 
 func (s *runtimeState) stop() {
@@ -61,9 +80,38 @@ func (s *runtimeState) start(ctx context.Context, p *Prepared) (*Worker, error) 
 }
 
 func (s *runtimeState) apply(ctx context.Context, m Manifest, force bool) error {
+	now := nowFunc()
 	alive := s.prepared != nil && (len(s.prepared.Nodes) == 0 || s.worker.Alive())
 	unchanged := s.applied != nil && s.applied.Revision == m.Revision
-	if !force && unchanged && alive && time.Now().Before(s.nextCertificateCheck) {
+	if !force && unchanged && alive && now.Before(s.nextCertificateCheck) {
+		return nil
+	}
+	if !force && s.failedRevision == m.Revision && now.Before(s.nextRetryAt) && alive {
+		return errors.New(s.failedError)
+	}
+	err := s.applyOnce(ctx, m, force)
+	if err != nil {
+		if s.failedRevision == m.Revision {
+			s.failedAttempts++
+		} else {
+			s.failedRevision = m.Revision
+			s.failedAttempts = 1
+		}
+		s.failedError = err.Error()
+		s.nextRetryAt = nowFunc().Add(retryBackoff(s.failedAttempts))
+		return err
+	}
+	s.failedRevision = ""
+	s.failedError = ""
+	s.failedAttempts = 0
+	s.nextRetryAt = time.Time{}
+	return nil
+}
+
+func (s *runtimeState) applyOnce(ctx context.Context, m Manifest, force bool) error {
+	alive := s.prepared != nil && (len(s.prepared.Nodes) == 0 || s.worker.Alive())
+	unchanged := s.applied != nil && s.applied.Revision == m.Revision
+	if !force && unchanged && alive && nowFunc().Before(s.nextCertificateCheck) {
 		return nil
 	}
 	defer func() { pruneConfigurations(s.directory, s.applied, &m) }()
@@ -71,15 +119,33 @@ func (s *runtimeState) apply(ctx context.Context, m Manifest, force bool) error 
 	if err != nil {
 		return err
 	}
-	s.nextCertificateCheck = time.Now().Add(time.Hour)
+	s.nextCertificateCheck = nowFunc().Add(time.Hour)
 	if !force && unchanged && alive && !prepared.CertificateChanged {
 		s.prepared = prepared
 		return nil
 	}
 	previous := s.prepared
+	var prevPortHop []PortHopRule
+	if previous != nil {
+		prevPortHop = previous.PortHopping
+	}
 	s.stop()
+	// Apply firewall rules after stopping the old worker so small hosts do not
+	// compete with worker startup/GC CPU and memory spikes.
+	if err := portHopApplier(prepared.PortHopping); err != nil {
+		_ = portHopApplier(prevPortHop)
+		if previous != nil {
+			old, restoreErr := s.start(ctx, previous)
+			s.worker = old
+			if restoreErr != nil {
+				return fmt.Errorf("apply port hopping (%v); restore failed (%v)", err, restoreErr)
+			}
+		}
+		return fmt.Errorf("apply port hopping: %w", err)
+	}
 	worker, err := s.start(ctx, prepared)
 	if err != nil {
+		_ = portHopApplier(prevPortHop)
 		if previous != nil {
 			old, restoreErr := s.start(ctx, previous)
 			s.worker = old
@@ -88,20 +154,6 @@ func (s *runtimeState) apply(ctx context.Context, m Manifest, force bool) error 
 			}
 		}
 		return err
-	}
-	if err := portHopApplier(prepared.PortHopping); err != nil {
-		worker.Stop()
-		if previous != nil {
-			old, restoreErr := s.start(ctx, previous)
-			s.worker = old
-			_ = portHopApplier(previous.PortHopping)
-			if restoreErr != nil {
-				return fmt.Errorf("apply port hopping (%v); restore failed (%v)", err, restoreErr)
-			}
-		} else {
-			_ = portHopApplier(nil)
-		}
-		return fmt.Errorf("apply port hopping: %w", err)
 	}
 	s.worker = worker
 	s.prepared = prepared
@@ -217,6 +269,9 @@ func Run(ctx context.Context, config *conf.AgentConfig, version string) error {
 		status := map[string]any{"agent_version": version, "nodes": []map[string]any{}, "certificates": []map[string]any{}}
 		if netStatus := networkStatusCollector(); netStatus != nil {
 			status["network"] = netStatus
+		}
+		if resStatus := hostResourcesCollector(); resStatus != nil {
+			status["resources"] = resStatus
 		}
 		if fetchErr != nil {
 			var denied *HTTPError

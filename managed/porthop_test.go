@@ -13,6 +13,8 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -215,5 +217,115 @@ func TestApplyRollsBackPortHopError(t *testing.T) {
 	}
 	if state.applied != nil {
 		t.Fatalf("state.applied should remain nil after rollback")
+	}
+}
+
+func TestApplyRunsPortHopBeforeWorkerAndRollsBackOnStartError(t *testing.T) {
+	orig := portHopApplier
+	t.Cleanup(func() { portHopApplier = orig })
+	dir := t.TempDir()
+	orderFile := filepath.Join(dir, "order.txt")
+	fakeBin := filepath.Join(dir, "fake-worker.sh")
+	script := "#!/bin/sh\necho worker >> " + orderFile + "\nexit 1\n"
+	if err := os.WriteFile(fakeBin, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	portHopApplier = func(rules []PortHopRule) error {
+		f, err := os.OpenFile(orderFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		_, err = f.WriteString("hop\n")
+		return err
+	}
+	certPEM, keyPEM := selfSignedFixture(t, "hy2.example")
+	cert := &Certificate{ID: 1, Revision: "cert1", Mode: "remote", Domain: "hy2.example", PEM: certPEM, PrivateKey: keyPEM}
+	hy2Cfg := json.RawMessage(`{"protocol":"hysteria2","listen_ip":"0.0.0.0","server_port":2053,"network":"tcp","tls":1,"tls_settings":{"server_name":"hy2.example"}}`)
+	state := &runtimeState{
+		directory: dir,
+		binary:    fakeBin,
+		identity:  Identity{APIHost: "https://panel.example", HostID: 1, Key: "pn_host_test"},
+	}
+	err := state.apply(context.Background(), Manifest{
+		HostID: 1, Revision: "ord-rev", Enabled: true,
+		Nodes: []Node{{ID: 10, Enabled: true, Config: hy2Cfg, Certificate: cert, PortHopping: []PortRange{{From: 30000, To: 30099}}}},
+	}, false)
+	if err == nil {
+		t.Fatal("expected worker start error")
+	}
+	raw, readErr := os.ReadFile(orderFile)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	lines := strings.Fields(strings.TrimSpace(string(raw)))
+	want := []string{"hop", "worker", "hop"}
+	if !reflect.DeepEqual(lines, want) {
+		t.Fatalf("expected apply order %v (hop -> worker -> rollback hop), got %v", want, lines)
+	}
+}
+
+func TestApplyBacksOffFailedRevision(t *testing.T) {
+	origApplier := portHopApplier
+	origNow := nowFunc
+	t.Cleanup(func() {
+		portHopApplier = origApplier
+		nowFunc = origNow
+	})
+	now := time.Unix(1700000000, 0)
+	nowFunc = func() time.Time { return now }
+
+	calls := 0
+	fail := true
+	portHopApplier = func(rules []PortHopRule) error {
+		calls++
+		if fail && len(rules) == 0 {
+			return errors.New("nft boom")
+		}
+		return nil
+	}
+	state := &runtimeState{
+		directory: t.TempDir(),
+		identity:  Identity{APIHost: "https://panel.example", HostID: 1, Key: "pn_host_test"},
+		prepared:  &Prepared{Nodes: nil},
+	}
+	mA := Manifest{HostID: 1, Revision: "rev-a", Enabled: true, Nodes: nil}
+	// First attempt fails -> backoff 30s.
+	if err := state.apply(context.Background(), mA, false); err == nil || !strings.Contains(err.Error(), "nft boom") {
+		t.Fatalf("expected first failure, got %v", err)
+	}
+	firstCalls := calls
+	// Within 30s: cached error returned, portHopApplier not invoked again.
+	now = now.Add(15 * time.Second)
+	if err := state.apply(context.Background(), mA, false); err == nil || !strings.Contains(err.Error(), "nft boom") {
+		t.Fatalf("expected cached backoff error, got %v", err)
+	}
+	if calls != firstCalls {
+		t.Fatalf("expected backoff to skip reapply, calls went %d -> %d", firstCalls, calls)
+	}
+	// After 30s: retries (2nd failure -> backoff 60s).
+	now = now.Add(15 * time.Second)
+	if err := state.apply(context.Background(), mA, false); err == nil {
+		t.Fatal("expected second failure")
+	}
+	if calls <= firstCalls {
+		t.Fatalf("expected retry after backoff window, calls stayed %d", calls)
+	}
+	secondCalls := calls
+	// force=true bypasses backoff immediately.
+	if err := state.apply(context.Background(), mA, true); err == nil {
+		t.Fatal("expected failure on forced retry")
+	}
+	if calls <= secondCalls {
+		t.Fatalf("expected force=true to bypass backoff, calls stayed %d", calls)
+	}
+	// Changing revision bypasses backoff and clears error on success.
+	fail = false
+	mB := Manifest{HostID: 1, Revision: "rev-b", Enabled: true, Nodes: nil}
+	if err := state.apply(context.Background(), mB, false); err != nil {
+		t.Fatalf("expected rev-b to succeed immediately, got %v", err)
+	}
+	if state.failedRevision != "" || state.failedAttempts != 0 {
+		t.Fatalf("expected backoff cleared on success, got rev=%q attempts=%d", state.failedRevision, state.failedAttempts)
 	}
 }

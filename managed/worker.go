@@ -37,19 +37,42 @@ type Worker struct {
 	stop sync.Once
 }
 
+func buildWorkerEnv(baseEnv []string, binary string, memLimitBytes int64) []string {
+	env := append([]string(nil), baseEnv...)
+	if _, err := os.Stat(filepath.Join(filepath.Dir(binary), "geoip.dat")); err == nil {
+		filtered := make([]string, 0, len(env)+1)
+		for _, value := range env {
+			if !strings.HasPrefix(value, "XRAY_LOCATION_ASSET=") {
+				filtered = append(filtered, value)
+			}
+		}
+		env = append(filtered, "XRAY_LOCATION_ASSET="+filepath.Dir(binary))
+	}
+	if memLimitBytes > 0 {
+		hasLimit := false
+		for _, value := range baseEnv {
+			if strings.HasPrefix(value, "GOMEMLIMIT=") {
+				hasLimit = true
+				break
+			}
+		}
+		if !hasLimit {
+			if memLimitBytes%(1024*1024) == 0 {
+				env = append(env, fmt.Sprintf("GOMEMLIMIT=%dMiB", memLimitBytes/(1024*1024)))
+			} else {
+				env = append(env, fmt.Sprintf("GOMEMLIMIT=%dB", memLimitBytes))
+			}
+		}
+	}
+	return env
+}
+
 func StartWorker(ctx context.Context, binary, config, ready string) (*Worker, error) {
 	if err := os.Remove(ready); err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
 	w := &Worker{cmd: exec.Command(binary, "server", "--config", config, "--watch=false"), done: make(chan struct{})}
-	if _, err := os.Stat(filepath.Join(filepath.Dir(binary), "geoip.dat")); err == nil {
-		for _, value := range os.Environ() {
-			if !strings.HasPrefix(value, "XRAY_LOCATION_ASSET=") {
-				w.cmd.Env = append(w.cmd.Env, value)
-			}
-		}
-		w.cmd.Env = append(w.cmd.Env, "XRAY_LOCATION_ASSET="+filepath.Dir(binary))
-	}
+	w.cmd.Env = buildWorkerEnv(os.Environ(), binary, workerMemLimitProvider())
 	w.cmd.Stdout = &w.log
 	w.cmd.Stderr = &w.log
 	// If the supervising agent is killed, do not leave an unmanaged listener behind.

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"runtime/debug"
 	"syscall"
 
 	log "github.com/sirupsen/logrus"
@@ -133,6 +134,10 @@ func serverHandle(_ *cobra.Command, _ []string) {
 		return
 	}
 	defer gateways.Close()
+	// Collect startup heap peak before signaling readiness so supervising agents
+	// do not race GC CPU/memory spikes on small hosts.
+	runtime.GC()
+	debug.FreeOSMemory()
 	if c.ReadyFile != "" {
 		if err := managed.WriteReady(c.ReadyFile); err != nil {
 			log.WithError(err).Error("Write worker readiness failed")
@@ -152,8 +157,6 @@ func serverHandle(_ *cobra.Command, _ []string) {
 			return
 		}
 	}
-	// clear memory
-	runtime.GC()
 
 	osSignals := make(chan os.Signal, 1)
 	signal.Notify(osSignals, syscall.SIGINT, syscall.SIGTERM)
