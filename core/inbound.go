@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	stdnet "net"
+	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -460,8 +462,82 @@ func buildHysteria2(nodeInfo *panel.NodeInfo, inbound *coreConf.InboundDetourCon
 	hysteriasetting := &coreConf.HysteriaConfig{
 		Version: 2,
 	}
+	var hyNet panel.Hysteria2NetworkSettings
+	if len(s.NetworkSettings) > 0 {
+		if err := json.Unmarshal(s.NetworkSettings, &hyNet); err != nil {
+			return fmt.Errorf("unmarshal hysteria2 network settings error: %s", err)
+		}
+	}
+	if hyNet.Masquerade == nil || strings.TrimSpace(hyNet.Masquerade.Type) == "" {
+		hysteriasetting.Masquerade = coreConf.Masquerade{
+			Type:       "string",
+			StatusCode: 404,
+			Headers:    map[string]string{"Content-Type": "text/html; charset=utf-8"},
+			Content:    "<!DOCTYPE html><html><head><title>404 Not Found</title></head><body><h1>404 Not Found</h1></body></html>\n",
+		}
+	} else {
+		m := hyNet.Masquerade
+		switch strings.ToLower(strings.TrimSpace(m.Type)) {
+		case "404":
+			hysteriasetting.Masquerade = coreConf.Masquerade{Type: "404"}
+		case "string":
+			if m.StatusCode != 0 && (m.StatusCode < 100 || m.StatusCode > 599) {
+				return errors.New("hysteria2 masquerade status_code must be 0 or 100-599")
+			}
+			if len(m.Content) > 64*1024 {
+				return errors.New("hysteria2 masquerade content exceeds 65536 bytes")
+			}
+			hysteriasetting.Masquerade = coreConf.Masquerade{
+				Type:       "string",
+				Content:    m.Content,
+				Headers:    m.Headers,
+				StatusCode: m.StatusCode,
+			}
+		case "file":
+			if m.Dir == "" || !filepath.IsAbs(m.Dir) {
+				return errors.New("hysteria2 masquerade dir must be an absolute path")
+			}
+			hysteriasetting.Masquerade = coreConf.Masquerade{
+				Type: "file",
+				Dir:  m.Dir,
+			}
+		case "proxy":
+			u, err := url.Parse(strings.TrimSpace(m.Url))
+			if err != nil {
+				return errors.New("hysteria2 proxy masquerade only allows loopback or unix targets")
+			}
+			allowed := false
+			switch strings.ToLower(u.Scheme) {
+			case "unix", "":
+				allowed = u.Host == "" && strings.HasPrefix(u.Path, "/")
+			case "http", "https":
+				host := strings.ToLower(u.Hostname())
+				if host == "localhost" {
+					allowed = true
+				} else if ip := stdnet.ParseIP(host); ip != nil && ip.IsLoopback() {
+					allowed = true
+				}
+			}
+			if !allowed {
+				return errors.New("hysteria2 proxy masquerade only allows loopback or unix targets")
+			}
+			hysteriasetting.Masquerade = coreConf.Masquerade{
+				Type:        "proxy",
+				Url:         strings.TrimSpace(m.Url),
+				RewriteHost: m.RewriteHost,
+				XForwarded:  m.XForwarded,
+				Insecure:    m.Insecure,
+			}
+		default:
+			return fmt.Errorf("unsupported hysteria2 masquerade type: %s", m.Type)
+		}
+	}
 	finalmask := &coreConf.FinalMask{}
-	if !s.Ignore_Client_Bandwidth && (s.UpMbps > 0 || s.DownMbps > 0) {
+	if s.Ignore_Client_Bandwidth {
+		finalmask.QuicParams = &coreConf.QuicParamsConfig{
+			Congestion: "bbr",
+		}
+	} else if s.UpMbps > 0 || s.DownMbps > 0 {
 		finalmask.QuicParams = &coreConf.QuicParamsConfig{
 			Congestion: "force-brutal",
 			BrutalUp:   up,

@@ -63,6 +63,22 @@ type CommonNode struct {
 	Ignore_Client_Bandwidth bool   `json:"ignore_client_bandwidth"`
 }
 
+type Hysteria2NetworkSettings struct {
+	Masquerade *Hysteria2Masquerade `json:"masquerade,omitempty"`
+}
+
+type Hysteria2Masquerade struct {
+	Type        string            `json:"type"`
+	Dir         string            `json:"dir,omitempty"`
+	Url         string            `json:"url,omitempty"`
+	RewriteHost bool              `json:"rewrite_host,omitempty"`
+	XForwarded  bool              `json:"x_forwarded,omitempty"`
+	Insecure    bool              `json:"insecure,omitempty"`
+	Content     string            `json:"content,omitempty"`
+	Headers     map[string]string `json:"headers,omitempty"`
+	StatusCode  int32             `json:"status_code,omitempty"`
+}
+
 type Route struct {
 	Id          int      `json:"id"`
 	Match       []string `json:"match"`

@@ -386,3 +386,31 @@ func TestGatewayReleasesClosedUpgradeConnections(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 }
+
+func TestGatewayRejectsEmptyAndUnknownSNIWithSingleCert(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer backend.Close()
+	cert, roots := testTLS(t)
+	port := freePort(t)
+	manager, err := Start([]conf.GatewayConfig{{Port: port, Host: "gateway.test", Path: "/ws", BackendPort: backendPort(t, backend), Transport: "ws", Certificate: cert}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Close()
+	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	if conn, err := tls.Dial("tcp", addr, &tls.Config{InsecureSkipVerify: true}); err == nil {
+		conn.Close()
+		t.Fatal("expected empty SNI handshake to be rejected")
+	}
+	if conn, err := tls.Dial("tcp", addr, &tls.Config{InsecureSkipVerify: true, ServerName: "unknown.test"}); err == nil {
+		conn.Close()
+		t.Fatal("expected unknown SNI handshake to be rejected")
+	}
+	conn, err := tls.Dial("tcp", addr, &tls.Config{RootCAs: roots, ServerName: "gateway.test"})
+	if err != nil {
+		t.Fatalf("expected valid SNI handshake to succeed: %v", err)
+	}
+	conn.Close()
+}
