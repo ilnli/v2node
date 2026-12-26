@@ -173,11 +173,6 @@ func Start(configs []conf.GatewayConfig) (*Manager, error) {
 				if certificate := group.certificates[normalizeHost(hello.ServerName)]; certificate != nil {
 					return certificate, nil
 				}
-				if hello.ServerName == "" && len(group.certificates) == 1 {
-					for _, certificate := range group.certificates {
-						return certificate, nil
-					}
-				}
 				return nil, fmt.Errorf("unconfigured gateway TLS hostname")
 			}},
 		}
