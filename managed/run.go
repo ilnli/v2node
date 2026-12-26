@@ -198,6 +198,9 @@ func Run(ctx context.Context, config *conf.AgentConfig, version string) error {
 		}
 		manifest, fetchErr := client.Desired(ctx)
 		status := map[string]any{"agent_version": version, "nodes": []map[string]any{}, "certificates": []map[string]any{}}
+		if netStatus := networkStatusCollector(); netStatus != nil {
+			status["network"] = netStatus
+		}
 		if fetchErr != nil {
 			var denied *HTTPError
 			if errors.As(fetchErr, &denied) && (denied.Status == 401 || denied.Status == 403 || denied.Status == 404) {

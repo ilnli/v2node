@@ -1,0 +1,25 @@
+//go:build linux
+
+package managed
+
+import "syscall"
+
+func collectNetworkStatus() *NetworkStatus {
+	return collectNetworkStatusFrom("/proc/sys", []string{"/lib/modules", "/usr/lib/modules"}, getNofileLimit)
+}
+
+func getNofileLimit() (int64, int64, bool) {
+	var lim syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_NOFILE, &lim); err != nil {
+		return 0, 0, false
+	}
+	soft := int64(maxNofileLimit)
+	if lim.Cur < uint64(maxNofileLimit) {
+		soft = int64(lim.Cur)
+	}
+	hard := int64(maxNofileLimit)
+	if lim.Max < uint64(maxNofileLimit) {
+		hard = int64(lim.Max)
+	}
+	return soft, hard, true
+}
