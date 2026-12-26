@@ -221,6 +221,7 @@ func Run(ctx context.Context, config *conf.AgentConfig, version string) error {
 			status["revision"] = manifest.Revision
 			execute := commandState.needsExecution(manifest.Command)
 			force := execute && (manifest.Command.Action == "retry" || manifest.Command.Action == "restart")
+			var optErr error
 			if execute {
 				if manifest.Command.Action == "update" {
 					if root := os.Getenv("PROXYNODE_INSTALL_ROOT"); root != "" {
@@ -232,6 +233,16 @@ func Run(ctx context.Context, config *conf.AgentConfig, version string) error {
 				commandState = commandResult{ID: manifest.Command.ID, Action: manifest.Command.Action, Version: manifest.Command.Version, State: "running"}
 				if err = persistCommand(config.Directory, commandState); err != nil {
 					return err
+				}
+				if manifest.Command.Action == "optimize_network" {
+					optRes, err := networkOptimizer(manifest.Command.Params)
+					optErr = err
+					if optRes.RestartWorker {
+						force = true
+					}
+					if netStatus := networkStatusCollector(); netStatus != nil {
+						status["network"] = netStatus
+					}
 				}
 			}
 			applyErr := state.apply(ctx, manifest, force)
@@ -252,6 +263,13 @@ func Run(ctx context.Context, config *conf.AgentConfig, version string) error {
 			if command := manifest.Command; command != nil {
 				if execute {
 					commandErr := applyErr
+					if optErr != nil {
+						if commandErr == nil {
+							commandErr = optErr
+						} else {
+							commandErr = fmt.Errorf("network optimize: %v; apply: %v", optErr, commandErr)
+						}
+					}
 					if commandErr == nil && command.Action == "update" {
 						status["command"] = commandState.report()
 						if reportErr := client.Report(ctx, status); reportErr != nil && ctx.Err() == nil {
