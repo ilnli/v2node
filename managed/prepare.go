@@ -30,6 +30,7 @@ type Prepared struct {
 	Certificates       []map[string]any
 	Nodes              []map[string]any
 	CertificateChanged bool
+	PortHopping        []PortHopRule
 }
 
 func safeID(value string) string {
@@ -94,6 +95,7 @@ func Prepare(manifest Manifest, identity Identity, directory string) (*Prepared,
 	}
 	candidates := []candidate{}
 	ports := map[string]int{}
+	udpListeners := map[int]int{}
 	ids := map[int]bool{}
 	reserve := func(network string, port, id int) error {
 		key := fmt.Sprintf("%s/%d", network, port)
@@ -166,9 +168,37 @@ func Prepare(manifest Manifest, identity Identity, directory string) (*Prepared,
 					if err := reserve(network, info.Common.ServerPort, spec.ID); err != nil {
 						return nil, err
 					}
+					if network == "udp" {
+						udpListeners[info.Common.ServerPort] = spec.ID
+					}
 				}
 			}
+			if len(spec.PortHopping) > 0 {
+				if info.Type != "hysteria2" {
+					return nil, fmt.Errorf("node %d: port_hopping is only supported on hysteria2", spec.ID)
+				}
+				result.PortHopping = append(result.PortHopping, PortHopRule{
+					NodeID:     spec.ID,
+					ListenIP:   info.Common.ListenIP,
+					TargetPort: info.Common.ServerPort,
+					Ranges:     spec.PortHopping,
+				})
+			}
 			candidates = append(candidates, candidate{spec, info, wire})
+		}
+	}
+	if len(result.PortHopping) > 0 {
+		if err := validatePortHopRules(result.PortHopping); err != nil {
+			return nil, err
+		}
+		for _, rule := range result.PortHopping {
+			for _, r := range rule.Ranges {
+				for port, owner := range udpListeners {
+					if port >= r.From && port <= r.To {
+						return nil, fmt.Errorf("node %d port_hopping %d-%d conflicts with node %d on udp/%d", rule.NodeID, r.From, r.To, owner, port)
+					}
+				}
+			}
 		}
 	}
 	certs := map[int]string{}

@@ -37,12 +37,18 @@ type Gateway struct {
 	BackendPort int    `json:"backend_port"`
 }
 
+type PortRange struct {
+	From int `json:"from"`
+	To   int `json:"to"`
+}
+
 type Node struct {
 	ID          int             `json:"node_id"`
 	Enabled     bool            `json:"enabled"`
 	Config      json.RawMessage `json:"config"`
 	Certificate *Certificate    `json:"certificate"`
 	Gateway     *Gateway        `json:"gateway"`
+	PortHopping []PortRange     `json:"port_hopping,omitempty"`
 }
 
 type Command struct {

@@ -89,6 +89,20 @@ func (s *runtimeState) apply(ctx context.Context, m Manifest, force bool) error 
 		}
 		return err
 	}
+	if err := portHopApplier(prepared.PortHopping); err != nil {
+		worker.Stop()
+		if previous != nil {
+			old, restoreErr := s.start(ctx, previous)
+			s.worker = old
+			_ = portHopApplier(previous.PortHopping)
+			if restoreErr != nil {
+				return fmt.Errorf("apply port hopping (%v); restore failed (%v)", err, restoreErr)
+			}
+		} else {
+			_ = portHopApplier(nil)
+		}
+		return fmt.Errorf("apply port hopping: %w", err)
+	}
 	s.worker = worker
 	s.prepared = prepared
 	s.applied = &m
@@ -159,7 +173,10 @@ func Run(ctx context.Context, config *conf.AgentConfig, version string) error {
 		return err
 	}
 	state := &runtimeState{directory: config.Directory, binary: binary, identity: identity}
-	defer state.stop()
+	defer func() {
+		state.stop()
+		_ = portHopApplier(nil)
+	}()
 	var cached Manifest
 	if data, err := os.ReadFile(filepath.Join(config.Directory, "last-good.json")); err == nil {
 		_ = json.Unmarshal(data, &cached)
@@ -205,6 +222,7 @@ func Run(ctx context.Context, config *conf.AgentConfig, version string) error {
 			var denied *HTTPError
 			if errors.As(fetchErr, &denied) && (denied.Status == 401 || denied.Status == 403 || denied.Status == 404) {
 				state.stop()
+				_ = portHopApplier(nil)
 				state.applied = nil
 				state.prepared = nil
 				cached = Manifest{}
